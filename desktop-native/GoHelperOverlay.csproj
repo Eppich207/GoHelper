@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Native Windows version of the GoHelper overlay.
+       Targets .NET Framework 4.8, which is built into Windows 10/11, so nothing
+       needs installing. GoHelper's UI (../part1, unchanged) is shown in
+       WebView2, the Edge engine that is also built into Windows. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>GoHelperOverlay</AssemblyName>
+    <RootNamespace>GoHelperOverlay</RootNamespace>
+    <Product>GoHelper Overlay</Product>
+    <Company>Maarten W Eppich</Company>
+    <Copyright>GPL-3.0</Copyright>
+    <Version>0.2.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="src/shim.js" LogicalName="GoHelperOverlay.shim.js" />
+    <EmbeddedResource Include="app.ico" LogicalName="GoHelperOverlay.app.ico" />
+    <None Include="app.config" />
+    <None Include="../part1/**/*" Link="part1/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+  <!-- Release builds also produce dist/GoHelperOverlay-<version>-win.zip -->
+  <Target Name="PackageZip" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_Unneeded Include="$(OutDir)Microsoft.Web.WebView2.Wpf.dll;$(OutDir)*.xml" />
+    </ItemGroup>
+    <Delete Files="@(_Unneeded)" />
+    <MakeDir Directories="dist" />
+    <ZipDirectory SourceDirectory="$(OutDir)" DestinationFile="dist/GoHelperOverlay-$(Version)-win.zip" Overwrite="true" />
+  </Target>
+</Project>

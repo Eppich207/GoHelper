@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the platform-independent logic (../src/Core.cs) on any OS (run: dotnet run, in this folder) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/Core.cs" Link="Core.cs" />
+    <Compile Include="CoreTests.cs" />
+  </ItemGroup>
+</Project>
