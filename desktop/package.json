@@ -1,0 +1,52 @@
+{
+  "name": "gohelper-overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone GoHelper launcher that follows another app window",
+  "main": "src/main.js",
+  "author": "Maarten W Eppich",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "npm install --no-save --os=win32 --cpu=x64 && electron-builder --win zip --x64"
+  },
+  "dependencies": {
+    "koffi": "3.3.8"
+  },
+  "devDependencies": {
+    "electron": "45.3.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "nl.eppich.gohelper.overlay",
+    "productName": "GoHelper Overlay",
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/@koromix/koffi-!(win32)*/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../part1",
+        "to": "part1"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    }
+  }
+}
