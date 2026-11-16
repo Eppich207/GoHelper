@@ -50,6 +50,18 @@ On Linux or macOS you can test the overlay with a fake target window:
 GOHELPER_MOCK_TARGET=200,150,1000,700 npm start
 ```
 
+### Test target
+
+`test-target/` is a dummy app window, with a toolbar and a text box, to point the
+overlay at before using it with a real program. Its window title is
+`GoHelper Test Target` and its program is `GoHelper Test Target.exe`. The status
+bar shows the window's position, size and display scale.
+
+```bash
+npx electron test-target                                    # run it
+npx electron-builder --projectDir test-target --win zip --x64  # Windows zip
+```
+
 ### How it works
 
 | File | Role |
