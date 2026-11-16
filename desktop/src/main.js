@@ -30,6 +30,7 @@ let tray;
 let iconWin;
 let popupWin;
 let settingsWin;
+let extPageWin;      // GoHelper's own settings page
 
 let lastHwnd = null;      // the corporate window we last saw in front
 let lastRect = null;      // its bounds in DIP
@@ -174,15 +175,20 @@ function openPopup() {
     skipTaskbar: true,
     alwaysOnTop: true,
     title: 'Go Helper',
+    webPreferences: { preload: path.join(__dirname, 'ext-preload.js') },
   });
   const win = popupWin;
   const wc = win.webContents;
   const extOrigin = `chrome-extension://${ext.id}/`;
 
-  // The gear button does window.open('popup/settings.html').
-  wc.setWindowOpenHandler(({ url }) => (url.startsWith(extOrigin)
-    ? { action: 'allow', overrideBrowserWindowOptions: { width: 960, height: 760, autoHideMenuBar: true, alwaysOnTop: false } }
-    : { action: 'deny' }));
+  // The gear button does window.open('popup/settings.html'). Electron closes
+  // window.open() children together with their opener, and the popup closes
+  // as soon as the settings window takes focus, so open it ourselves as an
+  // independent window instead.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(extOrigin)) openExtPage(url);
+    return { action: 'deny' };
+  });
   wc.on('will-navigate', (e, url) => { if (!url.startsWith(extOrigin)) e.preventDefault(); });
   wc.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && input.key === 'Escape') win.close();
@@ -238,6 +244,80 @@ function openPopup() {
   win.loadURL(`${extOrigin}popup.html`);
 }
 
+function openExtPage(url) {
+  if (extPageWin && !extPageWin.isDestroyed()) {
+    if (extPageWin.webContents.getURL() !== url) extPageWin.loadURL(url);
+    extPageWin.show();
+    extPageWin.focus();
+    return;
+  }
+  const origin = `chrome-extension://${ext.id}/`;
+  extPageWin = new BrowserWindow({
+    width: 960,
+    height: 760,
+    title: 'Go Helper settings',
+    autoHideMenuBar: true,
+    icon: ICON_PNG,
+    webPreferences: { preload: path.join(__dirname, 'ext-preload.js') },
+  });
+  const wc = extPageWin.webContents;
+  wc.setWindowOpenHandler(({ url: u }) => {
+    if (u.startsWith(origin)) openExtPage(u);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e, u) => { if (!u.startsWith(origin)) e.preventDefault(); });
+  extPageWin.on('closed', () => { extPageWin = null; });
+  extPageWin.loadURL(url);
+}
+
+// A small modal input dialog standing in for window.prompt(). Resolves with
+// the text, or null on Cancel/Esc/close, like the browser's prompt().
+function showPrompt(parent, message, value) {
+  return new Promise((resolve) => {
+    const dlg = new BrowserWindow({
+      parent: parent || undefined,
+      modal: !!parent,
+      width: 480,
+      height: 180,
+      show: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: !parent,
+      title: 'Go Helper',
+      autoHideMenuBar: true,
+      webPreferences: { preload: path.join(__dirname, 'prompt-preload.js') },
+    });
+    let result = null;
+    const onDone = (e, v) => {
+      if (e.sender !== dlg.webContents) return;
+      result = v;
+      dlg.close();
+    };
+    ipcMain.on('prompt:done', onDone);
+    dlg.on('closed', () => {
+      ipcMain.removeListener('prompt:done', onDone);
+      resolve(result);
+    });
+    dlg.webContents.once('did-finish-load', async () => {
+      try {
+        const h = await dlg.webContents.executeJavaScript('document.body.scrollHeight');
+        if (!dlg.isDestroyed()) dlg.setContentSize(480, Math.min(Math.max(h, 120), 600));
+      } catch { /* keep default size */ }
+      if (dlg.isDestroyed()) return;
+      if (parent && !parent.isDestroyed()) {
+        const pb = parent.getBounds();
+        const db = dlg.getBounds();
+        dlg.setPosition(Math.round(pb.x + (pb.width - db.width) / 2), Math.round(pb.y + Math.min(120, (pb.height - db.height) / 2)));
+      }
+      dlg.show();
+      dlg.focus();
+    });
+    dlg.loadFile(path.join(__dirname, 'prompt.html'), { query: { message, value } });
+  });
+}
+
 function openSettings() {
   if (settingsWin) {
     settingsWin.show();
@@ -273,6 +353,7 @@ function refreshTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open GoHelper', click: () => openPopup() },
     { label: 'Calibrate icon position', type: 'checkbox', checked: calibrating, click: (i) => setCalibrating(i.checked) },
+    { label: 'GoHelper settings (buttons)…', click: () => openExtPage(`chrome-extension://${ext.id}/popup/settings.html`) },
     { label: 'Overlay settings…', click: () => openSettings() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -340,6 +421,18 @@ function registerIpc() {
       config.save(app.getPath('userData'), cfg);
     }
     setCalibrating(false);
+  });
+
+  // window.prompt() from GoHelper's extension pages (see ext-preload.js).
+  // sendSync keeps the page waiting until the dialog is answered.
+  ipcMain.on('ext:prompt', (e, message, value) => {
+    if (!e.sender.getURL().startsWith(`chrome-extension://${ext.id}/`)) {
+      e.returnValue = null;
+      return;
+    }
+    const parent = BrowserWindow.fromWebContents(e.sender);
+    showPrompt(parent, String(message).slice(0, 2000), String(value).slice(0, 10000))
+      .then((v) => { e.returnValue = v; });
   });
 
   ipcMain.handle('settings:get', (e) => (fromSettings(e) ? state() : null));
