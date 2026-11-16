@@ -1,0 +1,105 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>GoHelper Overlay settings</title>
+<style>
+  :root { color-scheme: light dark; --muted: #666; --line: #ccc; --accent: #2563eb; --ok: #15803d; --bad: #b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --muted: #aaa; --line: #444; --accent: #60a5fa; --ok: #4ade80; --bad: #f87171; } }
+  body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; margin: 0; padding: 20px 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 22px 0 6px; }
+  p.hint { color: var(--muted); margin: 4px 0 10px; font-size: 13px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; }
+  input { box-sizing: border-box; width: 100%; padding: 7px 9px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  #status { min-height: 1.4em; margin-top: 10px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>GoHelper Overlay</h1>
+<p class="hint" id="tracking"></p>
+
+<h2>1. Which window to follow</h2>
+<p class="hint">Fill in one or both. Every field you fill in must match. These stay on this PC only.</p>
+<label for="title">Window title contains</label>
+<input id="title" autocomplete="off" spellcheck="false">
+<label for="process">Program (.exe name)</label>
+<input id="process" autocomplete="off" spellcheck="false" placeholder="e.g. SomeApp.exe">
+<div class="row">
+  <button id="detect">Detect…</button>
+</div>
+<p class="hint">Detect: click it, then click the app you want to follow within 3 seconds. Check the title afterwards: keep only the part that never changes.</p>
+
+<h2>2. Shortcut</h2>
+<label for="shortcut">Open GoHelper with</label>
+<input id="shortcut" autocomplete="off" spellcheck="false" placeholder="Control+Alt+G">
+<p class="hint">Electron format, e.g. Control+Alt+G or Control+Shift+Space. Leave empty for none.</p>
+
+<div class="row"><button class="primary" id="save">Save</button></div>
+
+<h2>3. Icon position</h2>
+<p class="hint" id="pos"></p>
+<div class="row">
+  <button id="calibrate">Calibrate…</button>
+  <button id="reset">Reset to default</button>
+</div>
+<p class="hint">Calibrate: click it, then click the app. The icon appears with a red dashed border. Drag it into place and let go; the spot is saved relative to the nearest window corner.</p>
+
+<div id="status"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const status = (msg, cls = '') => { $('status').textContent = msg; $('status').className = cls; };
+
+  function render(s) {
+    $('title').value = s.match.title;
+    $('process').value = s.match.process;
+    $('shortcut').value = s.shortcut;
+    renderState(s);
+  }
+  function renderState(s) {
+    $('pos').textContent = s.calibrating
+      ? 'Calibrating: click the app, then drag the icon.'
+      : s.calibrated ? 'Calibrated.' : 'Not calibrated yet (using the default spot near the top-right).';
+    $('calibrate').disabled = s.calibrating || s.tracking === 'none';
+    $('detect').disabled = s.tracking === 'none';
+    $('tracking').textContent = s.tracking === 'none'
+      ? 'Window tracking is only available on Windows. The tray icon and shortcut still work.'
+      : '';
+  }
+
+  window.overlay.get().then(render);
+  window.overlay.onState(renderState);
+
+  $('save').onclick = async () => {
+    const r = await window.overlay.save({
+      match: { title: $('title').value.trim(), process: $('process').value.trim() },
+      shortcut: $('shortcut').value.trim(),
+    });
+    if (!r) return;
+    status(r.shortcutOk ? 'Saved.' : 'Saved, but that shortcut could not be registered (invalid, or already used by another program).',
+      r.shortcutOk ? 'ok' : 'bad');
+  };
+
+  $('detect').onclick = async () => {
+    $('detect').disabled = true;
+    status('Click the app you want to follow now…');
+    const r = await window.overlay.detect();
+    $('detect').disabled = false;
+    if (!r) { status('Nothing detected. Try again and click the other app within 3 seconds.', 'bad'); return; }
+    $('title').value = r.title;
+    $('process').value = r.process;
+    status('Detected. Trim the title to the part that never changes, then Save.', 'ok');
+  };
+
+  $('calibrate').onclick = () => { window.overlay.calibrate(); status('Now click the app and drag the icon into place.'); };
+  $('reset').onclick = async () => { const s = await window.overlay.resetPosition(); if (s) { renderState(s); status('Position reset.', 'ok'); } };
+</script>
+</body>
+</html>

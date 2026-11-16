@@ -1,0 +1,20 @@
+{
+  "name": "gohelper-test-target",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A dummy app window for testing GoHelper Overlay",
+  "main": "main.js",
+  "author": "Maarten W Eppich",
+  "license": "GPL-3.0-only",
+  "build": {
+    "appId": "nl.eppich.gohelper.testtarget",
+    "productName": "GoHelper Test Target",
+    "electronVersion": "45.3.3",
+    "files": ["main.js", "index.html", "package.json"],
+    "npmRebuild": false,
+    "win": {
+      "target": [{ "target": "zip", "arch": ["x64"] }],
+      "icon": "../build/icon.png"
+    }
+  }
+}
