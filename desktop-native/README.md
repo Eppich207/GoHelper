@@ -33,7 +33,12 @@ injects into, changes or reads the contents of that program.
    elsewhere or press Esc.
 
 The tray menu has **Open GoHelper**, **GoHelper settings (buttons)…**,
-**Calibrate icon position**, **Overlay settings…** and **Quit**.
+**Calibrate icon position**, **Overlay settings…**, **Open log folder** and **Quit**.
+
+**Speed vs. memory.** By default nothing runs between opens, so each open starts the Edge
+engine again, which takes a moment. **Keep GoHelper loaded** in Overlay settings keeps it
+running in the background instead: it opens instantly but uses about 100 MB more memory.
+`timing.log` shows how long each open took and which step took the time.
 
 ### Where things are stored
 
@@ -42,6 +47,7 @@ The tray menu has **Open GoHelper**, **GoHelper settings (buttons)…**,
 | Overlay settings | `%APPDATA%\GoHelper Overlay Native\config.json` |
 | GoHelper buttons and settings | `%APPDATA%\GoHelper Overlay Native\storage.json` |
 | Error log (if something goes wrong) | `%APPDATA%\GoHelper Overlay Native\error.log` |
+| How long each open took | `%APPDATA%\GoHelper Overlay Native\timing.log` |
 | WebView2 cache | `%LOCALAPPDATA%\GoHelper Overlay Native\WebView2` |
 
 Buttons from Edge or the Electron version don't carry over automatically. Use the

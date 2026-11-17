@@ -15,6 +15,8 @@ namespace GoHelperOverlay
         [DataMember(Name = "matchProcess")] public string MatchProcess = "";
         [DataMember(Name = "shortcut")] public string Shortcut = "Control+Alt+G";
         [DataMember(Name = "offset", EmitDefaultValue = false)] public OffsetData Offset;
+        // Keep GoHelper's WebView2 loaded between opens: instant opening, ~100 MB more memory.
+        [DataMember(Name = "keepWarm")] public bool KeepWarm;
 
         [DataContract]
         public sealed class OffsetData

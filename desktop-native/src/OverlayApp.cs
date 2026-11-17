@@ -41,6 +41,7 @@ namespace GoHelperOverlay
             menu.Items.Add("GoHelper settings (buttons)…", null, (s, e) => OpenExtPage(WebHost.Origin + "popup/settings.html"));
             menu.Items.Add(calibrateItem);
             menu.Items.Add("Overlay settings…", null, (s, e) => OpenSettings());
+            menu.Items.Add("Open log folder", null, (s, e) => OpenLogFolder());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit", null, (s, e) => Quit());
             tray = new NotifyIcon { Icon = Program.TrayIcon, Text = "GoHelper Overlay", ContextMenuStrip = menu, Visible = true };
@@ -57,8 +58,51 @@ namespace GoHelperOverlay
                 MessageBox.Show("The Microsoft Edge WebView2 Runtime was not found, so GoHelper's window can't be shown.\n\n" +
                                 "It is normally part of Windows 10/11. Ask IT to install \"Microsoft Edge WebView2 Runtime\".",
                                 "GoHelper Overlay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Log.Timing($"started: GoHelper Overlay {typeof(OverlayApp).Assembly.GetName().Version}, WebView2 runtime {runtimeVersion ?? "MISSING"}, keep loaded {(Config.KeepWarm ? "on" : "off")}");
             if (!Config.HasMatch) OpenSettings();
             Recompute();
+            if (Config.KeepWarm) Preload();
+        }
+
+        static void OpenLogFolder()
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(Config.Dir);
+                System.Diagnostics.Process.Start("explorer.exe", "\"" + Config.Dir + "\"");
+            }
+            catch (Exception e) { Log.Error("log folder", e); }
+        }
+
+        public void SetKeepWarm(bool on)
+        {
+            Config.KeepWarm = on;
+            Config.Save();
+            Log.Timing("keep loaded " + (on ? "on" : "off"));
+            if (on) Preload();
+            else if (popup != null && !popup.IsDisposed)
+            {
+                popup.KeepAlive = false;
+                if (!popup.IsOpen) popup.Close();   // unload now unless it's being used
+            }
+        }
+
+        // Load GoHelper hidden in the background so the first open is instant too.
+        async void Preload()
+        {
+            if (runtimeVersion == null || (popup != null && !popup.IsDisposed)) return;
+            var p = NewPopup(new Rect(Cursor.Position.X, Cursor.Position.Y, 0, 0));
+            try { await p.StartAsync(show: false); }
+            catch (Exception e) { Log.Error("preload", e); if (!p.IsDisposed) { p.KeepAlive = false; p.Close(); } }
+        }
+
+        PopupForm NewPopup(Rect anchor)
+        {
+            var p = new PopupForm(anchor, Config.KeepWarm);
+            popup = p;
+            p.OpenExtPageRequested += OpenExtPage;
+            p.FormClosed += (s, e) => { if (popup == p) popup = null; };
+            return p;
         }
 
         static Image LoadImage(string path)
@@ -151,24 +195,26 @@ namespace GoHelperOverlay
 
         void TogglePopup()
         {
-            if (popup != null && !popup.IsDisposed) { popup.Close(); return; }
+            if (popup != null && popup.IsOpen) { popup.Dismiss(); return; }
             OpenPopup();
         }
 
         async void OpenPopup()
         {
-            if (popup != null && !popup.IsDisposed) { popup.Activate(); return; }
+            if (popup != null && popup.IsOpen) { popup.Activate(); return; }
             if (runtimeVersion == null) { MessageBox.Show("Microsoft Edge WebView2 Runtime is missing.", "GoHelper Overlay"); return; }
             Rect anchor = icon.Visible ? icon.Bounds2 : new Rect(Cursor.Position.X, Cursor.Position.Y, 0, 0);
-            var p = new PopupForm(anchor);
-            popup = p;
-            p.OpenExtPageRequested += OpenExtPage;
-            p.FormClosed += (s, e) => { if (popup == p) popup = null; };
-            try { await p.StartAsync(); }
+            if (popup != null && !popup.IsDisposed)
+            {
+                popup.Reopen(anchor);           // kept loaded: instant
+                return;
+            }
+            var p = NewPopup(anchor);
+            try { await p.StartAsync(show: true); }
             catch (Exception e)
             {
                 Log.Error("popup", e);
-                if (!p.IsDisposed) p.Close();
+                if (!p.IsDisposed) { p.KeepAlive = false; p.Close(); }
                 MessageBox.Show("GoHelper could not be opened:\n\n" + e.Message, "GoHelper Overlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -206,7 +252,7 @@ namespace GoHelperOverlay
             tray.Visible = false;
             tracker.Dispose();
             hotkey.Dispose();
-            popup?.Close();
+            if (popup != null && !popup.IsDisposed) { popup.KeepAlive = false; popup.Close(); }
             extPage?.Close();
             settings?.Close();
             icon.Close();

@@ -78,10 +78,12 @@ namespace GoHelperOverlay
             return shim = src.Replace("__MANIFEST__", manifest).Replace("__ORIGIN__", "\"" + Origin + "\"");
         }
 
-        public static async Task InitAsync(WebView2 view, Control ui, IHostCallbacks owner, Action<string> openExtPage)
+        public static async Task InitAsync(WebView2 view, Control ui, IHostCallbacks owner, Action<string> openExtPage, Action<string> mark = null)
         {
             var env = await CoreWebView2Environment.CreateAsync(null, UserDataDir);
+            mark?.Invoke("engine");        // WebView2 environment / browser process
             await view.EnsureCoreWebView2Async(env);
+            mark?.Invoke("view");          // this window's WebView2 ready
             var core = view.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
@@ -90,6 +92,7 @@ namespace GoHelperOverlay
             core.SetVirtualHostNameToFolderMapping(HostName, ExtDir, CoreWebView2HostResourceAccessKind.Deny);
             core.AddHostObjectToScript("gohelper", new HostBridge(owner, ui));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(Shim());
+            mark?.Invoke("setup");
 
             // window.open('popup/settings.html') from the gear button.
             core.NewWindowRequested += (s, e) =>
@@ -113,23 +116,28 @@ namespace GoHelperOverlay
     }
 
     // GoHelper's popup.html, sized to its content, next to the icon. Like a
-    // browser-extension popup it is created fresh each time and closes when
-    // it loses focus or on Esc.
+    // browser-extension popup it reloads fresh each time and closes when it
+    // loses focus or on Esc. With KeepAlive the window and its WebView2 stay
+    // loaded (hidden) between opens for instant opening; otherwise everything
+    // is released on close to save memory.
     internal sealed class PopupForm : Form, IHostCallbacks
     {
         public event Action<string> OpenExtPageRequested;
+        public bool KeepAlive;
+        public bool IsOpen => shown && Visible && !IsDisposed;
 
         readonly WebView2 view;
-        readonly Rect anchor;
-        readonly double scale;
-        bool shown;
+        Rect anchor;
+        double scale;
+        bool shown, wantShow, started;
         readonly Timer fallback = new Timer { Interval = 2000 };
         readonly Timer blurClose = new Timer { Interval = 150 };
+        readonly OpenTiming timing = new OpenTiming();
 
-        public PopupForm(Rect anchor)
+        public PopupForm(Rect anchor, bool keepAlive)
         {
-            this.anchor = anchor;
-            scale = Native.ScaleForPoint(anchor.X, anchor.Y);
+            KeepAlive = keepAlive;
+            SetAnchor(anchor);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -139,43 +147,99 @@ namespace GoHelperOverlay
             Bounds = new Rectangle(-32000, -32000, (int)(416 * scale), (int)(520 * scale));
             view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
             Controls.Add(view);
-            fallback.Tick += (s, e) => { fallback.Stop(); if (!shown) OnContentSize(416, 520); };
+            fallback.Tick += (s, e) =>
+            {
+                fallback.Stop();
+                if (wantShow && !shown) { timing.Mark("fallback-timer"); ShowNow(416, 520, "fallback timer (no size report)"); }
+            };
             blurClose.Tick += (s, e) =>
             {
                 blurClose.Stop();
-                if (!IsDisposed && !ContainsFocus && ActiveForm != this) Close();
+                if (!IsDisposed && !ContainsFocus && ActiveForm != this) Dismiss();
             };
         }
 
-        public async Task StartAsync()
+        void SetAnchor(Rect a)
         {
+            anchor = a;
+            scale = Native.ScaleForPoint(a.X, a.Y);
+        }
+
+        // show=false preloads in the background (KeepAlive at startup).
+        public async Task StartAsync(bool show)
+        {
+            wantShow = show;
+            timing.Begin(show ? "open (cold: start WebView2)" : "preload");
             var _ = Handle;          // create the window (still hidden) so WebView2 can attach
             var __ = view.Handle;
-            await WebHost.InitAsync(view, this, this, url => OpenExtPageRequested?.Invoke(url));
+            await WebHost.InitAsync(view, this, this, url => OpenExtPageRequested?.Invoke(url), timing.Mark);
             if (IsDisposed) return;
+            var core = view.CoreWebView2;
+            core.NavigationStarting += (s, e) => timing.Mark("nav-start");
+            core.DOMContentLoaded += (s, e) => timing.Mark("dom-ready");
+            core.NavigationCompleted += (s, e) => { timing.Mark("loaded"); if (!wantShow) timing.End("preloaded"); };
+            started = true;
+            Navigate();
+        }
+
+        // Re-open a kept-alive popup: fresh page, like an extension popup.
+        public void Reopen(Rect a)
+        {
+            SetAnchor(a);
+            wantShow = true;
+            shown = false;
+            timing.Begin("open (warm: WebView2 already loaded)");
+            if (started) Navigate();
+        }
+
+        void Navigate()
+        {
             view.CoreWebView2.Navigate(WebHost.Origin + "popup.html");
-            fallback.Start();
+            if (wantShow) fallback.Start();
         }
 
         public void OnContentSize(double cssW, double cssH)
         {
             if (IsDisposed) return;
+            timing.Mark("size-report");
             int w = (int)Math.Ceiling(Math.Min(Math.Max(cssW, 300), 900) * scale);
             int h = (int)Math.Ceiling(Math.Min(Math.Max(cssH, 120), 900) * scale);
+            if (!wantShow) return;
+            if (!shown) ShowNow(w, h, "size report", true);
+            else Place(w, h);
+        }
+
+        void Place(int w, int h)
+        {
             var area = Native.WorkAreaForPoint(anchor.X, anchor.Y);
             var p = Geometry.PopupPosition(anchor, w, h, area);
             Bounds = new Rectangle(p.X, p.Y, w, h);
-            if (!shown)
-            {
-                shown = true;
-                fallback.Stop();
-                Show();
-                Activate();
-                view.Focus();
-            }
         }
 
-        public void OnCloseRequested() { if (!IsDisposed) Close(); }
+        void ShowNow(double w, double h, string via, bool physical = false)
+        {
+            if (!physical) { w = Math.Ceiling(w * scale); h = Math.Ceiling(h * scale); }
+            shown = true;
+            fallback.Stop();
+            Place((int)w, (int)h);
+            Show();
+            Activate();
+            view.Focus();
+            timing.Mark("shown");
+            timing.End("shown via " + via);
+        }
+
+        // Close, or just hide when kept alive.
+        public void Dismiss()
+        {
+            if (IsDisposed) return;
+            blurClose.Stop();
+            fallback.Stop();
+            if (KeepAlive) { wantShow = false; shown = false; Hide(); }
+            else Close();
+        }
+
+        public void OnCloseRequested() => Dismiss();
 
         protected override void OnDeactivate(EventArgs e)
         {
@@ -185,6 +249,12 @@ namespace GoHelperOverlay
         }
 
         protected override void OnActivated(EventArgs e) { base.OnActivated(e); blurClose.Stop(); }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (KeepAlive && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Dismiss(); return; }
+            base.OnFormClosing(e);
+        }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {

@@ -12,6 +12,7 @@ namespace GoHelperOverlay
         readonly TextBox title = new TextBox(), process = new TextBox(), shortcut = new TextBox();
         readonly Button detect = new Button(), save = new Button(), calibrate = new Button(), reset = new Button();
         readonly Label posState = new Label(), status = new Label();
+        readonly CheckBox keepWarm = new CheckBox { AutoSize = true, Text = "Keep GoHelper loaded for instant opening" };
         readonly Timer detectTimer = new Timer { Interval = 3000 };
 
         public SettingsForm(OverlayApp app)
@@ -59,6 +60,9 @@ namespace GoHelperOverlay
             t.Controls.Add(shortcut);
             t.Controls.Add(Hint("For example Control+Alt+G or Control+Shift+Space. Leave empty for none."));
             t.Controls.Add(Row(save));
+            t.Controls.Add(Heading("Speed"));
+            t.Controls.Add(keepWarm);
+            t.Controls.Add(Hint("Opens instantly, but keeps the Edge engine running in the background (about 100 MB more memory). Off: nothing runs between opens, but each open starts the engine again."));
             t.Controls.Add(Heading("3. Icon position"));
             t.Controls.Add(posState);
             t.Controls.Add(Row(calibrate, reset));
@@ -69,6 +73,12 @@ namespace GoHelperOverlay
 
             var c = app.Config;
             title.Text = c.MatchTitle; process.Text = c.MatchProcess; shortcut.Text = c.Shortcut;
+            keepWarm.Checked = c.KeepWarm;
+            keepWarm.CheckedChanged += (s, e) =>
+            {
+                app.SetKeepWarm(keepWarm.Checked);
+                Status(keepWarm.Checked ? "GoHelper will stay loaded." : "GoHelper will be unloaded after each use.", true);
+            };
             RefreshState();
 
             save.Click += (s, e) =>

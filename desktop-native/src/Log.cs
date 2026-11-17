@@ -8,6 +8,20 @@ namespace GoHelperOverlay
     internal static class Log
     {
         static string FilePath => Path.Combine(Config.Dir, "error.log");
+        static string TimingPath => Path.Combine(Config.Dir, "timing.log");
+
+        // One line per GoHelper open; see OpenTiming.
+        public static void Timing(string line)
+        {
+            try
+            {
+                Directory.CreateDirectory(Config.Dir);
+                var fi = new FileInfo(TimingPath);
+                if (fi.Exists && fi.Length > 256 * 1024) fi.Delete();
+                File.AppendAllText(TimingPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}\r\n");
+            }
+            catch { }
+        }
 
         public static void Error(string where, Exception e)
         {
