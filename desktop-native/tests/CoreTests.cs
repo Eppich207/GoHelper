@@ -1,5 +1,14 @@
 using System;
+using System.Linq;
 using GoHelperOverlay;
+
+// Optional: dotnet run -- <storage.json> prints the buttons the bar would show.
+if (args.Length > 0)
+{
+    foreach (var b in ButtonSource.All(System.IO.File.ReadAllText(args[0])))
+        Console.WriteLine($"button: [{b.Category}] {b.Name} ({(b.Color == "" ? "default colour" : b.Color)}) -> {System.Text.Json.JsonSerializer.Serialize(b.Text)}");
+    return 0;
+}
 
 int pass = 0, fail = 0;
 void Check(string name, bool ok, string detail = "")
@@ -11,29 +20,36 @@ void Check(string name, bool ok, string detail = "")
 var win = new Rect(100, 50, 1200, 800);   // right=1300, bottom=850
 Rect Icon(int x, int y, int s = 32) => new Rect(x, y, s, s);
 
-// Offsets round-trip at every corner, at 100% and 150%.
+// Bar anchoring: the bar's corner nearest the window corner is kept, at 100% and 150%.
 foreach (var scale in new[] { 1.0, 1.5 })
-    foreach (var (x, y, corner) in new[] { (120, 60, "tl"), (1200, 60, "tr"), (120, 800, "bl"), (1250, 810, "br") })
+    foreach (var (x, y, w, h, corner) in new[] { (120, 60, 300, 30, "tl"), (950, 60, 300, 30, "tr"), (120, 780, 300, 30, "bl"), (1150, 700, 100, 120, "br") })
     {
-        var off = Geometry.OffsetFromIcon(win, Icon(x, y), scale);
-        var p = Geometry.IconPosition(win, off, scale);
-        Check($"round-trip {corner} @{scale * 100}%", off.Corner == corner && p.X == x && p.Y == y, $"{off.Corner} {off.Dx},{off.Dy} -> {p.X},{p.Y}");
+        var bar = new Rect(x, y, w, h);
+        var off = Geometry.OffsetFromBar(win, bar, scale);
+        var p = Geometry.BarPosition(win, off, scale, w, h);
+        Check($"bar round-trip {corner} @{scale * 100}%", off.Corner == corner && p.X == x && p.Y == y, $"{off.Corner} {off.Dx},{off.Dy} -> {p.X},{p.Y}");
     }
 
-// Icon follows its corner when the window moves/resizes.
-var o = Geometry.OffsetFromIcon(win, Icon(1200, 60), 1.0);
-var moved = Geometry.IconPosition(new Rect(400, 300, 900, 600), o, 1.0);
-Check("follows top-right corner", moved.X == 1200 && moved.Y == 310, $"{moved.X},{moved.Y}");
-
-// Offsets are stored in DIP: calibrated at 100%, shown on a 150% monitor.
-var o100 = Geometry.OffsetFromIcon(win, Icon(1200, 60), 1.0);          // dx -100, dy 10
-var at150 = Geometry.IconPosition(new Rect(0, 0, 1800, 1200), o100, 1.5);
-Check("DIP offset scales to 150%", at150.X == 1800 - 150 && at150.Y == 15, $"{at150.X},{at150.Y}");
-Check("icon size scales", Geometry.IconSize(1.0) == 32 && Geometry.IconSize(1.5) == 48 && Geometry.IconSize(1.25) == 40);
+// Anchored top-right: adding buttons grows the bar to the left, its right edge stays put.
+var offTr = Geometry.OffsetFromBar(win, new Rect(950, 60, 300, 30), 1.0);    // right edge 1250
+var wider = Geometry.BarPosition(win, offTr, 1.0, 500, 30);
+Check("top-right bar grows leftwards", wider.X + 500 == 1250 && wider.Y == 60, $"{wider.X},{wider.Y}");
+// Anchored bottom-left vertical bar grows upwards.
+var offBl = Geometry.OffsetFromBar(win, new Rect(120, 700, 120, 100), 1.0);  // bottom edge 800
+var taller = Geometry.BarPosition(win, offBl, 1.0, 120, 300);
+Check("bottom-left bar grows upwards", taller.X == 120 && taller.Y + 300 == 800, $"{taller.X},{taller.Y}");
+// Follows the window when it moves/resizes.
+var movedBar = Geometry.BarPosition(new Rect(400, 300, 900, 600), offTr, 1.0, 300, 30);
+Check("bar follows window corner", movedBar.X + 300 == 1250 && movedBar.Y == 310, $"{movedBar.X},{movedBar.Y}");
+// DIP: calibrated at 100%, shown at 150%.
+var at150 = Geometry.BarPosition(new Rect(0, 0, 1800, 1200), offTr, 1.5, 450, 45);   // dx -50, dy 10 DIP
+Check("DIP offset scales to 150%", at150.X == 1800 - 75 - 450 && at150.Y == 15, $"{at150.X},{at150.Y}");
+var def = Geometry.BarPosition(win, Geometry.DefaultOffset(), 1.0, 200, 26);
+Check("default: top-right, left of caption buttons", def.X + 200 == 1300 - 150 && def.Y == 56, $"{def.X},{def.Y}");
 
 // Negative coordinates (monitor left of the primary one).
 var left = new Rect(-1920, 0, 1920, 1040);
-var ol = Geometry.OffsetFromIcon(left, Icon(-1900, 10), 1.0);
+var ol = Geometry.OffsetFromBar(left, new Rect(-1900, 10, 200, 26), 1.0);
 Check("negative coords", ol.Corner == "tl" && ol.Dx == 20 && ol.Dy == 10);
 
 Check("default offset valid", Geometry.IsValid(Geometry.DefaultOffset()));
@@ -70,6 +86,37 @@ Check("rejects no modifier", !Hotkey.TryParse("G", out _, out _));
 Check("rejects two keys", !Hotkey.TryParse("Control+G+H", out _, out _));
 Check("rejects unknown key", !Hotkey.TryParse("Control+Banana", out _, out _));
 Check("rejects empty part", !Hotkey.TryParse("Control++G", out _, out _));
+
+// Buttons from storage.json.
+const string store = @"{
+  ""sync"": {
+    ""Maarten"": { ""Name"": ""Maarten"", ""FirstName"": ""FirstName"" },
+    ""copyOnExit"": true,
+    ""selectedLanguage"": ""nl"",
+    ""Greeting"": { ""Name"": ""Greeting"", ""Text"": ""Hello,\nhow can I help?"", ""customTag"": ""Custom buttons"", ""customColor"": ""teal"" },
+    ""Bye"": { ""Name"": ""Bye"", ""Text"": ""Goodbye \u00e9\u20ac \""quoted\"""", ""customTag"": ""Custom buttons"" },
+    ""imp1"": { ""Name"": ""imp1"", ""Text"": ""a"", ""customTag"": ""importedTag"" },
+    ""noname"": { ""Text"": ""x"", ""customTag"": ""importedTag"", ""customColor"": """" },
+    ""n"": 12.5e1, ""arr"": [1, ""two"", { ""x"": null }, []], ""empty"": {}
+  },
+  ""local"": {}
+}";
+var all = ButtonSource.All(store);
+Check("reads only buttons, in storage order", string.Join(",", all.Select(b => b.Name)) == "Greeting,Bye,imp1,noname", string.Join(",", all.Select(b => b.Name)));
+Check("text, colour, category", all[0].Text == "Hello,\nhow can I help?" && all[0].Color == "teal" && all[0].Category == "Custom buttons");
+Check("escapes decoded", all[1].Text == "Goodbye \u00e9\u20ac \"quoted\"", all[1].Text);
+Check("missing Name falls back to key", all[3].Name == "noname");
+Check("categories in order", string.Join("|", ButtonSource.Categories(all)) == "Custom buttons|importedTag");
+Check("select one category", ButtonSource.Select(all, "importedTag").Count == 2);
+Check("select all categories", ButtonSource.Select(all, "").Count == 4);
+var many = Enumerable.Range(1, 14).Select(n => new ButtonInfo { Name = "b" + n, Text = "t", Category = "c" }).ToList();
+Check("at most 10 buttons", ButtonSource.Select(many, "").Count == 10 && ButtonSource.Select(many, "")[9].Name == "b10");
+Check("count reports all matches", ButtonSource.Count(many, "c") == 14);
+Check("empty/garbage storage gives no buttons", ButtonSource.All("").Count == 0 && ButtonSource.All("{not json").Count == 0 && ButtonSource.All("{}").Count == 0 && ButtonSource.All("[1,2]").Count == 0);
+Check("clipboard uses CRLF", ButtonSource.ClipboardText("a\nb\r\nc\rd") == "a\r\nb\r\nc\r\nd");
+Check("json numbers/arrays/null parse", MiniJson.Get(MiniJson.Get(MiniJson.Parse(store), "sync"), "n") is double d && d == 125);
+bool Throws(string j) { try { MiniJson.Parse(j); return false; } catch (FormatException) { return true; } }
+Check("invalid json rejected", Throws("{\"a\":}") && Throws("[1,]") && Throws("\"open") && Throws("{} x") && Throws("tru"));
 
 Console.WriteLine($"\n{pass}/{pass + fail} passed");
 return fail == 0 ? 0 : 1;

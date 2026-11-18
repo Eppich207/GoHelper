@@ -1,4 +1,4 @@
-// Overlay settings: which window to follow, the shortcut, the icon position.
+// Overlay settings: which window to follow, the shortcut, the button bar (category, direction, position).
 
 using System;
 using System.Drawing;
@@ -12,6 +12,10 @@ namespace GoHelperOverlay
         readonly TextBox title = new TextBox(), process = new TextBox(), shortcut = new TextBox();
         readonly Button detect = new Button(), save = new Button(), calibrate = new Button(), reset = new Button();
         readonly Label posState = new Label(), status = new Label();
+        readonly ComboBox category = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+        readonly ComboBox direction = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+        readonly Label buttonInfo = new Label { AutoSize = true, MaximumSize = new Size(440, 0) };
+        bool loadingButtons;
         readonly CheckBox keepWarm = new CheckBox { AutoSize = true, Text = "Keep GoHelper loaded for instant opening" };
         readonly Timer detectTimer = new Timer { Interval = 3000 };
 
@@ -60,13 +64,20 @@ namespace GoHelperOverlay
             t.Controls.Add(shortcut);
             t.Controls.Add(Hint("For example Control+Alt+G or Control+Shift+Space. Leave empty for none."));
             t.Controls.Add(Row(save));
-            t.Controls.Add(Heading("Speed"));
+            t.Controls.Add(Heading("3. Buttons on the bar"));
+            t.Controls.Add(Hint("The bar shows your GoHelper buttons in one row or column, at most " + ButtonSource.Max + ". Click a button to copy its text. Add and edit buttons in GoHelper's settings (tray menu); the bar updates by itself."));
+            t.Controls.Add(Field("Category"));
+            t.Controls.Add(category);
+            t.Controls.Add(Field("Direction"));
+            t.Controls.Add(direction);
+            t.Controls.Add(buttonInfo);
+            t.Controls.Add(Heading("Speed (full GoHelper window)"));
             t.Controls.Add(keepWarm);
             t.Controls.Add(Hint("Opens instantly, but keeps the Edge engine running in the background (about 100 MB more memory). Off: nothing runs between opens, but each open starts the engine again."));
-            t.Controls.Add(Heading("3. Icon position"));
+            t.Controls.Add(Heading("4. Bar position"));
             t.Controls.Add(posState);
             t.Controls.Add(Row(calibrate, reset));
-            t.Controls.Add(Hint("Calibrate: click it, then click the app. The icon gets a red dashed border. Drag it into place and let go."));
+            t.Controls.Add(Hint("Calibrate: click it, then click the app. The bar gets a red dashed border. Drag it into place and let go. It stays anchored to the nearest window corner and grows away from it."));
             t.Controls.Add(status);
             Controls.Add(t);
             AcceptButton = save;
@@ -74,6 +85,10 @@ namespace GoHelperOverlay
             var c = app.Config;
             title.Text = c.MatchTitle; process.Text = c.MatchProcess; shortcut.Text = c.Shortcut;
             keepWarm.Checked = c.KeepWarm;
+            direction.Items.AddRange(new object[] { "Horizontal", "Vertical" });
+            RefreshButtons();
+            category.SelectedIndexChanged += (s, e) => SaveBarOptions();
+            direction.SelectedIndexChanged += (s, e) => SaveBarOptions();
             keepWarm.CheckedChanged += (s, e) =>
             {
                 app.SetKeepWarm(keepWarm.Checked);
@@ -102,15 +117,43 @@ namespace GoHelperOverlay
                 process.Text = Matcher.FileName(w.Exe);
                 Status("Detected. Trim the title to the part that never changes, then Save.", true);
             };
-            calibrate.Click += (s, e) => { app.SetCalibrating(true); Status("Now click the app and drag the icon into place.", true); };
+            calibrate.Click += (s, e) => { app.SetCalibrating(true); Status("Now click the app and drag the bar into place.", true); };
             reset.Click += (s, e) => { app.ResetPosition(); Status("Position reset.", true); };
+        }
+
+        const string AllCategories = "(all categories)";
+
+        // Fill the category list from GoHelper's buttons (also called when they change).
+        public void RefreshButtons()
+        {
+            if (IsDisposed) return;
+            loadingButtons = true;
+            var want = app.Config.BarCategory ?? "";
+            category.Items.Clear();
+            category.Items.Add(AllCategories);
+            foreach (var c in app.Categories) category.Items.Add(c);
+            if (want.Length > 0 && !category.Items.Contains(want)) category.Items.Add(want);   // keep the choice even if empty now
+            category.SelectedItem = want.Length > 0 ? want : AllCategories;
+            direction.SelectedIndex = app.Config.BarVertical ? 1 : 0;
+            loadingButtons = false;
+            int n = app.ButtonCount(want);
+            buttonInfo.Text = n == 0 ? "No buttons found yet. Create some in GoHelper's settings (tray menu → GoHelper settings), or import your export from Edge."
+                : n > ButtonSource.Max ? $"{n} buttons match; the bar shows the first {ButtonSource.Max}. Pick a category to choose which ones."
+                : $"{n} button{(n == 1 ? "" : "s")} on the bar.";
+        }
+
+        void SaveBarOptions()
+        {
+            if (loadingButtons) return;
+            var sel = category.SelectedItem as string;
+            app.SetBarOptions(sel == AllCategories ? "" : sel, direction.SelectedIndex == 1);
         }
 
         public void RefreshState()
         {
             if (IsDisposed) return;
-            posState.Text = app.Calibrating ? "Calibrating: click the app, then drag the icon."
-                : app.Config.IsCalibrated ? "Calibrated." : "Not calibrated yet (using the default spot near the top-right).";
+            posState.Text = app.Calibrating ? "Calibrating: click the app, then drag the bar."
+                : app.Config.IsCalibrated ? "Calibrated." : "Not calibrated yet (the bar sits near the top-right of the window).";
             calibrate.Enabled = !app.Calibrating;
         }
 

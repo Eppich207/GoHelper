@@ -1,8 +1,10 @@
-// Ties it together: tracking -> icon placement, popup, tray, shortcut.
+// Ties it together: tracking -> button bar placement, copying, the full
+// GoHelper window (tray/shortcut), settings.
 
 using System;
-using System.Drawing;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace GoHelperOverlay
@@ -13,7 +15,10 @@ namespace GoHelperOverlay
         public bool Calibrating { get; private set; }
 
         readonly Tracker tracker;
-        readonly IconWindow icon;
+        readonly BarWindow bar;
+        readonly FileSystemWatcher storageWatcher;
+        readonly Timer reloadDebounce = new Timer { Interval = 250 };
+        List<ButtonInfo> allButtons = new List<ButtonInfo>();
         readonly NotifyIcon tray;
         readonly ToolStripMenuItem calibrateItem;
         readonly HotkeyWindow hotkey;
@@ -31,11 +36,29 @@ namespace GoHelperOverlay
             Config = Config.Load();
             runtimeVersion = WebHost.RuntimeVersion();
 
-            icon = new IconWindow(LoadImage(Path.Combine(WebHost.ExtDir, "icons", "aa48.png")));
-            icon.Clicked += TogglePopup;
-            icon.DragEnded += OnDragEnded;
+            bar = new BarWindow();
+            bar.ButtonClicked += OnButtonClicked;
+            bar.DragEnded += OnDragEnded;
+            var _ = bar.Handle;   // create it (hidden): the file watcher delivers events through it
+            ReloadButtons();
 
-            calibrateItem = new ToolStripMenuItem("Calibrate icon position", null, (s, e) => SetCalibrating(!Calibrating));
+            // Buttons added/edited in GoHelper's settings land in storage.json:
+            // refresh the bar when it changes.
+            Directory.CreateDirectory(Config.Dir);
+            reloadDebounce.Tick += (s, e) => { reloadDebounce.Stop(); ReloadButtons(); };
+            storageWatcher = new FileSystemWatcher(Config.Dir, "storage.json")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+                SynchronizingObject = bar,
+                EnableRaisingEvents = true,
+            };
+            FileSystemEventHandler changed = (s, e) => { reloadDebounce.Stop(); reloadDebounce.Start(); };
+            storageWatcher.Changed += changed;
+            storageWatcher.Created += changed;
+            storageWatcher.Deleted += changed;
+            storageWatcher.Renamed += (s, e) => changed(s, e);
+
+            calibrateItem = new ToolStripMenuItem("Calibrate button bar position", null, (s, e) => SetCalibrating(!Calibrating));
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open GoHelper", null, (s, e) => OpenPopup());
             menu.Items.Add("GoHelper settings (buttons)…", null, (s, e) => OpenExtPage(WebHost.Origin + "popup/settings.html"));
@@ -105,28 +128,17 @@ namespace GoHelperOverlay
             return p;
         }
 
-        static Image LoadImage(string path)
-        {
-            try
-            {
-                // Copy into memory so the file isn't kept locked.
-                using (var fs = File.OpenRead(path))
-                using (var img = Image.FromStream(fs)) return new Bitmap(img);
-            }
-            catch (Exception e) { Log.Error("icon image", e); return null; }
-        }
-
         // ------------------------------------------------------------ tracking
 
         void Recompute()
         {
             try
             {
-                if (icon.Dragging) return;
+                if (bar.Dragging) return;
                 var fg = tracker.Foreground();
                 bool ownInFront = fg != null && fg.Pid == tracker.OwnPid;
                 IntPtr target = IntPtr.Zero;
-                if (ownInFront) target = lastTarget;   // GoHelper itself is in front: keep the icon
+                if (ownInFront) target = lastTarget;   // GoHelper itself is in front: keep the bar
                 else if (fg != null && Matcher.Matches(fg.Title, fg.Exe, Config.MatchTitle, Config.MatchProcess)) target = fg.Hwnd;
 
                 Rect? r = target != IntPtr.Zero && Native.IsUsable(target) ? Native.Bounds(target) : null;
@@ -134,16 +146,61 @@ namespace GoHelperOverlay
                 {
                     if (!ownInFront) { lastTarget = IntPtr.Zero; tracker.Watch(IntPtr.Zero); }
                     lastRect = null;
-                    icon.HideIcon();
+                    bar.HideBar();
                     return;
                 }
                 lastTarget = target;
                 tracker.Watch(target);
                 lastRect = r;
                 lastScale = Native.ScaleForWindow(target);
-                icon.Place(Geometry.IconPosition(r.Value, Config.GetOffset(), lastScale), Geometry.IconSize(lastScale));
+                var size = bar.SizeFor(lastScale);
+                bar.Place(Geometry.BarPosition(r.Value, Config.GetOffset(), lastScale, size.Width, size.Height), lastScale);
             }
             catch (Exception e) { Log.Error("recompute", e); }
+        }
+
+        // ------------------------------------------------------------ buttons
+
+        void ReloadButtons()
+        {
+            string json = "";
+            try { if (File.Exists(WebHost.StoragePath)) json = File.ReadAllText(WebHost.StoragePath); }
+            catch (IOException) { reloadDebounce.Start(); return; }   // being written right now: try again shortly
+            catch (Exception e) { Log.Error("read buttons", e); }
+            allButtons = ButtonSource.All(json);
+            var shown = ButtonSource.Select(allButtons, Config.BarCategory);
+            if (shown.Count == 0)
+                shown.Add(new ButtonInfo { Name = allButtons.Count == 0 ? "No buttons yet" : "No buttons in this category", IsHint = true });
+            bar.SetButtons(shown, Config.BarVertical);
+            settings?.RefreshButtons();
+            if (tracker != null) Recompute();
+        }
+
+        public List<string> Categories => ButtonSource.Categories(allButtons);
+        public int ButtonCount(string category) => ButtonSource.Count(allButtons, category);
+
+        public void SetBarOptions(string category, bool vertical)
+        {
+            Config.BarCategory = category ?? "";
+            Config.BarVertical = vertical;
+            Config.Save();
+            ReloadButtons();
+        }
+
+        void OnButtonClicked(ButtonInfo b)
+        {
+            if (b.IsHint) { OpenExtPage(WebHost.Origin + "popup/settings.html"); return; }
+            try
+            {
+                // Retries a few times if another program has the clipboard open.
+                Clipboard.SetDataObject(ButtonSource.ClipboardText(b.Text), true, 10, 50);
+                bar.Flash(b, "Copied ✓");
+            }
+            catch (ExternalException e)
+            {
+                Log.Error("clipboard", e);
+                bar.Flash(b, "Copy failed");
+            }
         }
 
         public Tracker.WindowInfo DetectForeground()
@@ -157,7 +214,7 @@ namespace GoHelperOverlay
         public void SetCalibrating(bool on)
         {
             Calibrating = on;
-            icon.Calibrating = on;
+            bar.Calibrating = on;
             calibrateItem.Checked = on;
             settings?.RefreshState();
         }
@@ -166,7 +223,7 @@ namespace GoHelperOverlay
         {
             if (lastRect != null)
             {
-                Config.SetOffset(Geometry.OffsetFromIcon(lastRect.Value, dropped, lastScale));
+                Config.SetOffset(Geometry.OffsetFromBar(lastRect.Value, dropped, lastScale));
                 Config.Save();
             }
             SetCalibrating(false);
@@ -203,7 +260,7 @@ namespace GoHelperOverlay
         {
             if (popup != null && popup.IsOpen) { popup.Activate(); return; }
             if (runtimeVersion == null) { MessageBox.Show("Microsoft Edge WebView2 Runtime is missing.", "GoHelper Overlay"); return; }
-            Rect anchor = icon.Visible ? icon.Bounds2 : new Rect(Cursor.Position.X, Cursor.Position.Y, 0, 0);
+            var anchor = new Rect(Cursor.Position.X, Cursor.Position.Y, 0, 0);   // next to the tray/mouse
             if (popup != null && !popup.IsDisposed)
             {
                 popup.Reopen(anchor);           // kept loaded: instant
@@ -255,7 +312,9 @@ namespace GoHelperOverlay
             if (popup != null && !popup.IsDisposed) { popup.KeepAlive = false; popup.Close(); }
             extPage?.Close();
             settings?.Close();
-            icon.Close();
+            storageWatcher.Dispose();
+            reloadDebounce.Dispose();
+            bar.Close();
             tray.Dispose();
             ExitThread();
         }

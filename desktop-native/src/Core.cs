@@ -31,11 +31,9 @@ namespace GoHelperOverlay
     public static class Geometry
     {
         public static readonly string[] Corners = { "tl", "tr", "bl", "br" };
-        public const int IconDip = 32;
-
-        // Before calibration: inside the top-right corner, left of the
-        // standard minimise/maximise/close buttons.
-        public static Offset DefaultOffset() => new Offset("tr", -190, 6);
+        // Before calibration: the bar's top-right corner sits just inside the
+        // window's top-right corner, left of the minimise/maximise/close buttons.
+        public static Offset DefaultOffset() => new Offset("tr", -150, 6);
 
         public static bool IsValid(Offset o) =>
             o != null && Array.IndexOf(Corners, o.Corner) >= 0 &&
@@ -46,9 +44,9 @@ namespace GoHelperOverlay
             corner == "tr" || corner == "br" ? r.Right : r.X,
             corner == "bl" || corner == "br" ? r.Bottom : r.Y);
 
-        public static string NearestCorner(Rect target, Rect icon)
+        public static string NearestCorner(Rect target, Rect box)
         {
-            double cx = icon.X + icon.Width / 2.0, cy = icon.Y + icon.Height / 2.0;
+            double cx = box.X + box.Width / 2.0, cy = box.Y + box.Height / 2.0;
             string best = "tl"; double bestD = double.MaxValue;
             foreach (var c in Corners)
             {
@@ -59,24 +57,27 @@ namespace GoHelperOverlay
             return best;
         }
 
-        // Icon dropped at `icon` (physical px) -> stored offset in DIP.
-        public static Offset OffsetFromIcon(Rect target, Rect icon, double scale)
+        // The bar is anchored by its own corner to the same corner of the
+        // window (the one nearest to where it was dropped), so it grows away
+        // from that corner when buttons are added. Offsets are stored in DIP.
+        public static Offset OffsetFromBar(Rect target, Rect bar, double scale)
         {
             if (scale <= 0) scale = 1;
-            var corner = NearestCorner(target, icon);
-            var p = CornerPoint(target, corner);
-            return new Offset(corner, Math.Round((icon.X - p.X) / scale, 2), Math.Round((icon.Y - p.Y) / scale, 2));
+            var corner = NearestCorner(target, bar);
+            var t = CornerPoint(target, corner);
+            var b = CornerPoint(bar, corner);
+            return new Offset(corner, Math.Round((b.X - t.X) / scale, 2), Math.Round((b.Y - t.Y) / scale, 2));
         }
 
-        // Where the icon's top-left goes (physical px).
-        public static Point2 IconPosition(Rect target, Offset o, double scale)
+        // Top-left of a w x h bar (physical px) for a stored offset.
+        public static Point2 BarPosition(Rect target, Offset o, double scale, int w, int h)
         {
             if (scale <= 0) scale = 1;
-            var p = CornerPoint(target, o.Corner);
-            return new Point2((int)Math.Round(p.X + o.Dx * scale), (int)Math.Round(p.Y + o.Dy * scale));
+            var t = CornerPoint(target, o.Corner);
+            int ax = (int)Math.Round(t.X + o.Dx * scale), ay = (int)Math.Round(t.Y + o.Dy * scale);
+            bool right = o.Corner == "tr" || o.Corner == "br", bottom = o.Corner == "bl" || o.Corner == "br";
+            return new Point2(right ? ax - w : ax, bottom ? ay - h : ay);
         }
-
-        public static int IconSize(double scale) => (int)Math.Round(IconDip * (scale <= 0 ? 1 : scale));
 
         static int Clamp(int v, int min, int max) => Math.Max(min, Math.Min(v, max));
 

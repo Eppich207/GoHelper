@@ -14,7 +14,13 @@ namespace GoHelperOverlay
         [DataMember(Name = "matchTitle")] public string MatchTitle = "";
         [DataMember(Name = "matchProcess")] public string MatchProcess = "";
         [DataMember(Name = "shortcut")] public string Shortcut = "Control+Alt+G";
-        [DataMember(Name = "offset", EmitDefaultValue = false)] public OffsetData Offset;
+        // Where the button bar sits, relative to a corner of the followed window.
+        // (A different key than the old launcher icon used, so that old
+        // position is simply ignored.)
+        [DataMember(Name = "barOffset", EmitDefaultValue = false)] public OffsetData Offset;
+        // Which GoHelper category to show on the bar ("" = all), and its direction.
+        [DataMember(Name = "barCategory")] public string BarCategory = "";
+        [DataMember(Name = "barVertical")] public bool BarVertical;
         // Keep GoHelper's WebView2 loaded between opens: instant opening, ~100 MB more memory.
         [DataMember(Name = "keepWarm")] public bool KeepWarm;
 
@@ -52,6 +58,7 @@ namespace GoHelperOverlay
                     c.MatchTitle = c.MatchTitle ?? "";
                     c.MatchProcess = c.MatchProcess ?? "";
                     c.Shortcut = c.Shortcut ?? "";
+                    c.BarCategory = c.BarCategory ?? "";
                     return c;
                 }
             }
