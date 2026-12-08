@@ -1,6 +1,5 @@
 document.addEventListener('DOMContentLoaded', function() {
     initializeSettings();
-    checkAgentName()
     checkCopyOnExit();
     checkManifestVersion();
 });
@@ -237,67 +236,6 @@ function updateButton1() {
     });
    
     
-}
-
-function saveAgentName() {
-    let agentFName = prompt("Please enter your name:");
-    if (agentFName !== null) {
-        
-        
-            console.log(agentFName, "created with success");
-
-            let agentName = {
-                Name: agentFName,
-                FirstName: 'FirstName' 
-            };
-
-            chrome.storage.sync.set({ [agentFName]: agentName });
-        
-    }
-    checkAgentName();
-}
-
-function getAgentName() {
-    chrome.storage.sync.get(null, function(items) {
-        let FirstName = [];
-        for (let key in items) {
-            if (items.hasOwnProperty(key)) {
-                let item = items[key];
-                if (typeof item === 'object' && item !== null && 'FirstName' in item) {
-                    FirstName.push(item);
-                }
-            }
-        }
-
-        if (FirstName.length > 0) {
-        } else {
-            console.alert("no name found");
-        }
-
-
-    });
-}
-
-function checkAgentName() {
-    
-    chrome.storage.sync.get(null, function(items) {
-        let FirstName = [];
-        for (let key in items) {
-            if (items.hasOwnProperty(key)) {
-                let item = items[key];
-                if (typeof item === 'object' && item !== null && 'FirstName' in item) {
-                    FirstName.push(item);
-                }
-            }
-        }
-
-        if (FirstName.length > 0) {
-        
-        } else { 
-            saveAgentName();
-        }
-    });
-
 }
 
 function toggleCopyOnExit() {
