@@ -18,8 +18,15 @@ namespace GoHelperOverlay
         // (A different key than the old launcher icon used, so that old
         // position is simply ignored.)
         [DataMember(Name = "barOffset", EmitDefaultValue = false)] public OffsetData Offset;
-        // Which GoHelper category to show on the bar ("" = all), and its direction.
-        [DataMember(Name = "barCategory")] public string BarCategory = "";
+        // Which GoHelper category the bar shows: "Custom buttons" until you pick
+        // another one, "*" for all. (New key: 0.3.0 saved "all" under
+        // "barCategory" without anyone choosing it, so that is ignored.)
+        [DataMember(Name = "barShow", EmitDefaultValue = false)] string barShow;
+        public string BarCategory
+        {
+            get => ButtonSource.Resolve(barShow);
+            set => barShow = value;
+        }
         [DataMember(Name = "barVertical")] public bool BarVertical;
         // Keep GoHelper's WebView2 loaded between opens: instant opening, ~100 MB more memory.
         [DataMember(Name = "keepWarm")] public bool KeepWarm;
@@ -50,28 +57,31 @@ namespace GoHelperOverlay
 
         public static Config Load()
         {
-            try
-            {
-                using (var fs = File.OpenRead(FilePath))
-                {
-                    var c = (Config)new DataContractJsonSerializer(typeof(Config)).ReadObject(fs);
-                    c.MatchTitle = c.MatchTitle ?? "";
-                    c.MatchProcess = c.MatchProcess ?? "";
-                    c.Shortcut = c.Shortcut ?? "";
-                    c.BarCategory = c.BarCategory ?? "";
-                    return c;
-                }
-            }
+            try { return Parse(File.ReadAllText(FilePath)); }
             catch { return new Config(); }
         }
 
-        public void Save()
+        public static Config Parse(string json)
+        {
+            using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(json)))
+            {
+                var c = (Config)new DataContractJsonSerializer(typeof(Config)).ReadObject(ms);
+                c.MatchTitle = c.MatchTitle ?? "";
+                c.MatchProcess = c.MatchProcess ?? "";
+                c.Shortcut = c.Shortcut ?? "";
+                return c;
+            }
+        }
+
+        public string ToJson()
         {
             using (var ms = new MemoryStream())
             {
                 new DataContractJsonSerializer(typeof(Config)).WriteObject(ms, this);
-                Files.WriteAtomic(FilePath, Encoding.UTF8.GetString(ms.ToArray()));
+                return Encoding.UTF8.GetString(ms.ToArray());
             }
         }
+
+        public void Save() => Files.WriteAtomic(FilePath, ToJson());
     }
 }

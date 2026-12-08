@@ -30,7 +30,7 @@ injects into, changes or reads the contents of that program.
    app within 3 seconds. Trim the title to the part that never changes, then click **Save**.
 3. **Buttons.** Create buttons in the full GoHelper window (tray → **GoHelper settings**),
    or import your export from Edge there. The bar picks them up by itself. In Overlay
-   settings, choose a **Category** (or all) and the **Direction** (horizontal or vertical).
+   settings, choose the **Category shown on the bar** (default: *Custom buttons*, the buttons you made yourself; or any other category, or all) and the **Direction** (horizontal or vertical).
    The bar is always a single row or column of at most 10 buttons. If more match, it shows
    the first 10.
 4. **Calibrate.** Click **Calibrate…**, click the app, and drag the red-bordered bar into

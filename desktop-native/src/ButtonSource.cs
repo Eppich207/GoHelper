@@ -25,6 +25,28 @@ namespace GoHelperOverlay
     {
         public const int Max = 10;
 
+        // GoHelper puts buttons you create yourself in this category, so the bar
+        // shows it unless you pick another one in Overlay settings.
+        public const string DefaultCategory = "Custom buttons";
+        public const string AllCategories = "*";   // stored value for "(all categories)"
+
+        // The stored setting -> the category to show (nothing stored yet = default).
+        public static string Resolve(string stored) =>
+            string.IsNullOrEmpty(stored) ? DefaultCategory : stored;
+
+        static bool InCategory(ButtonInfo b, string category) =>
+            string.IsNullOrEmpty(category) || category == AllCategories || b.Category == category;
+
+        // Dropdown order: the default first, then the other categories as they
+        // appear in GoHelper, then the current choice if it has no buttons right now.
+        public static List<string> MenuCategories(IEnumerable<ButtonInfo> all, string current)
+        {
+            var list = new List<string> { DefaultCategory };
+            foreach (var c in Categories(all)) if (!list.Contains(c)) list.Add(c);
+            if (!string.IsNullOrEmpty(current) && current != AllCategories && !list.Contains(current)) list.Add(current);
+            return list;
+        }
+
         // Every button in storage order (the order they were created/imported).
         public static List<ButtonInfo> All(string json)
         {
@@ -55,12 +77,12 @@ namespace GoHelperOverlay
         public static List<string> Categories(IEnumerable<ButtonInfo> all) =>
             all.Select(b => b.Category).Where(c => c.Length > 0).Distinct().ToList();
 
-        // The buttons for the bar: one category (or all when empty), at most Max.
+        // The buttons for the bar: one category (or all for "*"/""), at most Max.
         public static List<ButtonInfo> Select(IEnumerable<ButtonInfo> all, string category) =>
-            all.Where(b => string.IsNullOrEmpty(category) || b.Category == category).Take(Max).ToList();
+            all.Where(b => InCategory(b, category)).Take(Max).ToList();
 
         public static int Count(IEnumerable<ButtonInfo> all, string category) =>
-            all.Count(b => string.IsNullOrEmpty(category) || b.Category == category);
+            all.Count(b => InCategory(b, category));
 
         // What goes on the clipboard: Windows line endings, like copying from
         // the browser does.

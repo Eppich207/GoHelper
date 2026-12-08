@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../src/Core.cs" Link="Core.cs" />
     <Compile Include="../src/ButtonSource.cs" Link="ButtonSource.cs" />
+    <Compile Include="../src/Config.cs" Link="Config.cs" />
     <Compile Include="CoreTests.cs" />
   </ItemGroup>
 </Project>

@@ -13,7 +13,7 @@
     <Product>GoHelper Overlay</Product>
     <Company>Maarten W Eppich</Company>
     <Copyright>GPL-3.0</Copyright>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>

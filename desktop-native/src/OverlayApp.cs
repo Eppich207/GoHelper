@@ -176,12 +176,12 @@ namespace GoHelperOverlay
             if (tracker != null) Recompute();
         }
 
-        public List<string> Categories => ButtonSource.Categories(allButtons);
+        public List<string> MenuCategories => ButtonSource.MenuCategories(allButtons, Config.BarCategory);
         public int ButtonCount(string category) => ButtonSource.Count(allButtons, category);
 
         public void SetBarOptions(string category, bool vertical)
         {
-            Config.BarCategory = category ?? "";
+            Config.BarCategory = string.IsNullOrEmpty(category) ? ButtonSource.DefaultCategory : category;
             Config.BarVertical = vertical;
             Config.Save();
             ReloadButtons();

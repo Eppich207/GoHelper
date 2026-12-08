@@ -66,7 +66,7 @@ namespace GoHelperOverlay
             t.Controls.Add(Row(save));
             t.Controls.Add(Heading("3. Buttons on the bar"));
             t.Controls.Add(Hint("The bar shows your GoHelper buttons in one row or column, at most " + ButtonSource.Max + ". Click a button to copy its text. Add and edit buttons in GoHelper's settings (tray menu); the bar updates by itself."));
-            t.Controls.Add(Field("Category"));
+            t.Controls.Add(Field("Category shown on the bar"));
             t.Controls.Add(category);
             t.Controls.Add(Field("Direction"));
             t.Controls.Add(direction);
@@ -121,23 +121,27 @@ namespace GoHelperOverlay
             reset.Click += (s, e) => { app.ResetPosition(); Status("Position reset.", true); };
         }
 
-        const string AllCategories = "(all categories)";
+        const string AllLabel = "(all categories)";
 
         // Fill the category list from GoHelper's buttons (also called when they change).
         public void RefreshButtons()
         {
             if (IsDisposed) return;
             loadingButtons = true;
-            var want = app.Config.BarCategory ?? "";
+            var want = app.Config.BarCategory;
             category.Items.Clear();
-            category.Items.Add(AllCategories);
-            foreach (var c in app.Categories) category.Items.Add(c);
-            if (want.Length > 0 && !category.Items.Contains(want)) category.Items.Add(want);   // keep the choice even if empty now
-            category.SelectedItem = want.Length > 0 ? want : AllCategories;
+            foreach (var c in app.MenuCategories)
+                category.Items.Add(c == ButtonSource.DefaultCategory ? c + " (default)" : c);
+            category.Items.Add(AllLabel);
+            category.SelectedItem = want == ButtonSource.AllCategories ? AllLabel
+                : want == ButtonSource.DefaultCategory ? want + " (default)" : want;
             direction.SelectedIndex = app.Config.BarVertical ? 1 : 0;
             loadingButtons = false;
             int n = app.ButtonCount(want);
-            buttonInfo.Text = n == 0 ? "No buttons found yet. Create some in GoHelper's settings (tray menu → GoHelper settings), or import your export from Edge."
+            buttonInfo.Text = n == 0
+                ? (app.ButtonCount(ButtonSource.AllCategories) == 0
+                    ? "No buttons found yet. Create some in GoHelper's settings (tray menu → GoHelper settings), or import your export from Edge."
+                    : "No buttons in this category. Pick another category above.")
                 : n > ButtonSource.Max ? $"{n} buttons match; the bar shows the first {ButtonSource.Max}. Pick a category to choose which ones."
                 : $"{n} button{(n == 1 ? "" : "s")} on the bar.";
         }
@@ -145,8 +149,10 @@ namespace GoHelperOverlay
         void SaveBarOptions()
         {
             if (loadingButtons) return;
-            var sel = category.SelectedItem as string;
-            app.SetBarOptions(sel == AllCategories ? "" : sel, direction.SelectedIndex == 1);
+            var sel = category.SelectedItem as string ?? "";
+            if (sel == AllLabel) sel = ButtonSource.AllCategories;
+            else if (sel.EndsWith(" (default)")) sel = sel.Substring(0, sel.Length - " (default)".Length);
+            app.SetBarOptions(sel, direction.SelectedIndex == 1);
         }
 
         public void RefreshState()

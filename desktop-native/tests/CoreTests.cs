@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GoHelperOverlay;
 
@@ -117,6 +118,30 @@ Check("clipboard uses CRLF", ButtonSource.ClipboardText("a\nb\r\nc\rd") == "a\r\
 Check("json numbers/arrays/null parse", MiniJson.Get(MiniJson.Get(MiniJson.Parse(store), "sync"), "n") is double d && d == 125);
 bool Throws(string j) { try { MiniJson.Parse(j); return false; } catch (FormatException) { return true; } }
 Check("invalid json rejected", Throws("{\"a\":}") && Throws("[1,]") && Throws("\"open") && Throws("{} x") && Throws("tru"));
+
+// Which category the bar shows.
+var mixed = ButtonSource.All(@"{""sync"":{
+  ""i1"":{""Name"":""i1"",""Text"":""a"",""customTag"":""importedTag""},
+  ""c1"":{""Name"":""c1"",""Text"":""b"",""customTag"":""Custom buttons""},
+  ""o1"":{""Name"":""o1"",""Text"":""c"",""customTag"":""Other""},
+  ""c2"":{""Name"":""c2"",""Text"":""d"",""customTag"":""Custom buttons""}}}");
+Check("default category is Custom buttons", ButtonSource.Resolve(null) == "Custom buttons" && ButtonSource.Resolve("") == "Custom buttons");
+Check("default shows only Custom buttons", string.Join(",", ButtonSource.Select(mixed, ButtonSource.Resolve(null)).Select(b => b.Name)) == "c1,c2");
+Check("* shows all categories", ButtonSource.Select(mixed, ButtonSource.AllCategories).Count == 4 && ButtonSource.Count(mixed, "*") == 4);
+Check("another category", string.Join(",", ButtonSource.Select(mixed, "importedTag").Select(b => b.Name)) == "i1");
+Check("dropdown: default first, then GoHelper order", string.Join("|", ButtonSource.MenuCategories(mixed, "Custom buttons")) == "Custom buttons|importedTag|Other");
+Check("dropdown: default listed even with no such buttons", ButtonSource.MenuCategories(new List<ButtonInfo>(), "Custom buttons").SequenceEqual(new[] { "Custom buttons" }));
+Check("dropdown: keeps a chosen category that has no buttons now", ButtonSource.MenuCategories(mixed, "Gone").Last() == "Gone");
+Check("dropdown: * is not a category", !ButtonSource.MenuCategories(mixed, "*").Contains("*"));
+
+// Settings file: new installs and 0.3.0 configs get the default; choices persist.
+Check("fresh config -> Custom buttons", new Config().BarCategory == "Custom buttons");
+Check("0.3.0 config (barCategory \"\") -> Custom buttons", Config.Parse(@"{""barCategory"":"""",""barVertical"":true}").BarCategory == "Custom buttons");
+var cfg = new Config { BarCategory = "importedTag" };
+Check("chosen category survives save/load", Config.Parse(cfg.ToJson()).BarCategory == "importedTag", cfg.ToJson());
+cfg.BarCategory = ButtonSource.AllCategories;
+Check("all categories survives save/load", Config.Parse(cfg.ToJson()).BarCategory == "*");
+Check("default isn't written to the file", !new Config().ToJson().Contains("barShow"), new Config().ToJson());
 
 Console.WriteLine($"\n{pass}/{pass + fail} passed");
 return fail == 0 ? 0 : 1;
